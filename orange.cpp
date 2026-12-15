@@ -20,6 +20,12 @@ struct Account {
     std::string salt;
     std::string passwordHash;
 };
+struct Message {
+    std::string sender;
+    std::string receiver;
+    std::string content;
+    std::string timestamp;
+};
 const int ITERATIONS = 300000;
 void accountinfo(std::string name, int age,
                  std::string gender, std::string email,
@@ -27,8 +33,15 @@ void accountinfo(std::string name, int age,
 void post(char temp);
 void friends(char temp, std::string& temp3,
              std::string& temp5);
-void message(char temp, std::string& temp3,
-             std::string& temp5);
+std::string getMessageDataPath();
+std::vector<Message> loadMessages();
+bool saveMessage(const Message& message);
+void sendMessage(const Account& current,
+                 const std::vector<Account>& accounts);
+void viewInbox(const Account& current,
+               const std::vector<Account>& accounts);
+void viewConversation(const Account& current,
+                      const std::vector<Account>& accounts);
 void ticTacToe();
 void drawBoard(char* spaces);
 void playerMove(char* spaces, char player);
@@ -60,6 +73,21 @@ std::string getDataPath(){
         std::filesystem::path(appdata) / "Orange";
     std::filesystem::create_directories(folder);
     return (folder / "accounts.txt").string();
+}
+
+std::string getMessageDataPath() {
+    const char* appdata = std::getenv("APPDATA");
+
+    if (appdata == nullptr) {
+        return "";
+    }
+
+    std::filesystem::path folder =
+        std::filesystem::path(appdata) / "Orange";
+
+    std::filesystem::create_directories(folder);
+
+    return (folder / "messages.txt").string();
 }
 std::string toHex(const std::vector<unsigned char>& data){
     std::ostringstream result;
@@ -168,6 +196,44 @@ bool saveAccounts(const std::vector<Account>& accounts){
              << account.salt << ' '
              << account.passwordHash << '\n';
     }
+    return file.good();
+}
+std::vector<Message> loadMessages(){
+    std::vector<Message> messages;
+    std::string path = getMessageDataPath();
+    if (path.empty()) {
+        return messages;
+    }
+    std::ifstream file(path);
+    if (!file) {
+        return messages;
+    }
+    Message message;
+    while (file >> std::quoted(message.sender)
+                >> std::quoted(message.receiver)
+                >> std::quoted(message.content)
+                >> std::quoted(message.timestamp)) {
+        messages.push_back(message);
+    }
+    return messages;
+}
+bool saveMessage(const Message& message) {
+    std::string path = getMessageDataPath();
+
+    if (path.empty()) {
+        return false;
+    }
+
+    std::ofstream file(path, std::ios::app);
+    if (!file) {
+        return false;
+    }
+
+    file << std::quoted(message.sender) << ' '
+         << std::quoted(message.receiver) << ' '
+         << std::quoted(message.content) << ' '
+         << std::quoted(message.timestamp) << '\n';
+
     return file.good();
 }
 bool registerAccount(std::vector<Account>& accounts){
@@ -283,7 +349,7 @@ int main() {
     std::cout << "WELCOME TO ORANGE (-_-) " << name << "!\n";
     while (temp != 'q'){
         std::cout << "\nWhat You Want To Do?\n";
-        std::cout << "a = Account Info |p = Post Your Thoughts |f = Friends |m = Message |g = Game (Tic-Tac-Toe) |q = Quit\n";
+        std::cout << "a = Account Info |p = Post Your Thoughts |f = Friends |m = Messages |g = Game (Tic-Tac-Toe) |q = Quit\n";
         std::cin >> temp;
         if (temp == 'a'){
             accountinfo(name, age, gender, email, temp);
@@ -298,7 +364,27 @@ int main() {
             std::cout << "_______________________\n";
         }
         else if (temp == 'm'){
-            message(temp, temp3, temp5);
+            char messageChoice;
+            std::cout << "\n***** ORANGE MESSAGES *****\n";
+            std::cout << "1. Send Message\n";
+            std::cout << "2. View Inbox\n";
+            std::cout << "3. View Conversation\n";
+            std::cout << "Choose: ";
+            std::cin >> messageChoice;
+
+            if (messageChoice == '1') {
+                sendMessage(current, accounts);
+            }
+            else if (messageChoice == '2') {
+                viewInbox(current, accounts);
+            }
+            else if (messageChoice == '3') {
+                viewConversation(current, accounts);
+            }
+            else {
+                std::cout << "Invalid Option.\n";
+            }
+
             std::cout << "_______________________\n";
         }
         else if (temp == 'g'){
@@ -314,7 +400,7 @@ int main() {
             std::cout << "_______________________\n";
         }
     }
-    std::cout << "Version- 1.4 © RAHUL DEY 2026\n";
+    std::cout << "Version- 1.5 © RAHUL DEY 2026\n";
     return 0;
 }
 void accountinfo(std::string name, int age, std::string gender, std::string email, char temp){
@@ -355,28 +441,115 @@ void friends(char temp, std::string& temp3, std::string& temp5){
                   << temp3 << ", " << temp5 << '\n';
     }
 }
-void message(char temp, std::string& temp3, std::string& temp5){
-    std::string temp6;
-    std::string temp7;
-    std::cout << "Type Your Friend's Username:\n";
-    std::cin >> temp6;
-    if (temp6 == temp3){
-        std::cout << "Hey " << temp3 << '\n';
-        std::cin.ignore(1000, '\n');
-        std::getline(std::cin, temp7);
-
-        std::cout << "Here Is Your Message: "
-                  << temp7 << '\n';
+void sendMessage(const Account& current, const std::vector<Account>& accounts){
+    std::string receiverEmail;
+    std::cout << "\nEnter receiver's email: ";
+    std::cin >> receiverEmail;
+    const Account* receiverAccount = nullptr;
+    for (const Account& account : accounts) {
+        if (account.email == receiverEmail) {
+            receiverAccount = &account;
+            break;
+        }
     }
-    else if (temp6 == temp5) {
-        std::cout << "Hey " << temp5 << '\n';
-        std::cin.ignore(1000, '\n');
-        std::getline(std::cin, temp7);
-        std::cout << "Here Is Your Message: "
-                  << temp7 << '\n';
+    if (receiverAccount == nullptr){
+        std::cout << "Account not found!\n";
+        return;
+    }
+    if (receiverEmail == current.email) {
+        std::cout << "You cannot message yourself!\n";
+        return;
+    }
+    Message message;
+    message.sender = current.email;
+    message.receiver = receiverEmail;
+    std::cout << "Write your message: ";
+    std::getline(std::cin >> std::ws, message.content);
+    if (message.content.empty()) {
+        std::cout << "Empty messages cannot be sent.\n";
+        return;
+    }
+    std::time_t now = std::time(nullptr);
+    std::tm localTime{};
+    localtime_s(&localTime, &now);
+    std::ostringstream timestamp;
+    timestamp << std::put_time(&localTime, "%Y-%m-%d %H:%M:%S");
+    message.timestamp = timestamp.str();
+    if (saveMessage(message)) {
+        std::cout << "\nMessage sent to "
+                  << receiverAccount->name << " successfully!\n";
     }
     else {
-        std::cout << "Username Isn't In Your Friend List\n";
+        std::cout << "\nMessage could not be saved.\n";
+    }
+}
+void viewInbox(const Account& current,
+               const std::vector<Account>& accounts) {
+    std::vector<Message> messages = loadMessages();
+    bool found = false;
+    std::cout << "\n***** ORANGE INBOX *****\n";
+    for (const Message& message : messages) {
+        if (message.receiver == current.email){
+            found = true;
+            std::string senderName = message.sender;
+            for (const Account& account : accounts) {
+                if (account.email == message.sender) {
+                    senderName = account.name;
+                    break;
+                }
+            }
+            std::cout << "\nFrom: " << senderName
+                      << " (" << message.sender << ")\n";
+            std::cout << "Time: " << message.timestamp << '\n';
+            std::cout << "Message: " << message.content << '\n';
+            std::cout << "-----------------------\n";
+        }
+    }
+    if (!found) {
+        std::cout << "No messages yet!\n";
+    }
+}
+void viewConversation(const Account& current, const std::vector<Account>& accounts){
+    std::string otherEmail;
+    std::cout << "\nEnter the other account's email: ";
+    std::cin >> otherEmail;
+    bool accountExists = false;
+    std::string otherName = otherEmail;
+    for (const Account& account : accounts) {
+        if (account.email == otherEmail) {
+            accountExists = true;
+            otherName = account.name;
+            break;
+        }
+    }
+    if (!accountExists || otherEmail == current.email) {
+        std::cout << "Invalid account.\n";
+        return;
+    }
+    std::vector<Message> messages = loadMessages();
+    bool found = false;
+    std::cout << "\n***** CONVERSATION WITH "
+              << otherName << " *****\n";
+    for (const Message& message : messages) {
+        bool betweenTheseAccounts =
+            (message.sender == current.email &&
+             message.receiver == otherEmail) ||
+            (message.sender == otherEmail &&
+             message.receiver == current.email);
+        if (betweenTheseAccounts) {
+            found = true;
+            if (message.sender == current.email) {
+                std::cout << "\nYou: ";
+            }
+            else {
+                std::cout << "\n" << otherName << ": ";
+            }
+            std::cout << message.content << '\n';
+            std::cout << "Time: " << message.timestamp << '\n';
+        }
+    }
+    if (!found) {
+        std::cout << "No conversation found yet.\n";
     }
 }
 void ticTacToe() {
